@@ -15,3 +15,4 @@ runs/solo*/
 # a pass deleted its own stop signal and ran for eight hours on a paused
 # machine.
 .crucible-paused
+dist/
