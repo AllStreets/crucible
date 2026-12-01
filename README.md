@@ -221,6 +221,11 @@ current parameters would run without running any of it. `crucible pause` stops t
 gives the machine its memory back, and `crucible resume` starts a pass immediately. A full pass
 is 224 runs and takes hours.
 
+`make test` runs the engine tests and `make build` builds the wheel and sdist into `dist/`
+from a clean checkout; both exit non-zero on failure. `make install` creates `.venv` with the
+dev extras. The tests need SMADP installed (the `pip install -e ../SMADP` step above) and a
+macOS launch agent tool for the schedule tests, so they fail on a machine without those.
+
 The site lives in [site/](site/), a Next.js static export with its own 20 tests
 (`cd site && npm install && npm test`).
 
