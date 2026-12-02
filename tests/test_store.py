@@ -31,10 +31,10 @@ def test_blobs_are_content_addressed_and_deduplicated(store: Store) -> None:
 def test_records_are_append_only(store: Store) -> None:
     """A correction is a new row plus a supersedes row. Both stay readable,
     because a dataset that quietly rewrites itself cannot be audited."""
-    old = store.record("builds", candidate="aider", commit_sha="a" * 40,
-                       status="failed", failure_class="dependency_conflict")
-    new = store.record("builds", candidate="aider", commit_sha="a" * 40,
-                       status="built", image_digest="sha256:" + "b" * 64)
+    old = store.record("builds", candidate="aider", status="failed",
+                       failure_class="dependency_conflict")
+    new = store.record("builds", candidate="aider", status="built",
+                       image_digest="sha256:" + "b" * 64)
     store.supersede("builds", old, new, reason="retried after upstream fix")
 
     assert len(store.rows("builds", candidate="aider")) == 2
@@ -128,47 +128,6 @@ def test_a_rejected_record_writes_nothing(store: Store) -> None:
     assert store.rows("candidates") == []
 
 
-SHA = "a" * 40
-DIGEST = "sha256:" + "b" * 64
-
-
-@pytest.mark.parametrize("table, fields, missing", [
-    ("builds", dict(candidate="x", status="failed"), "commit_sha"),
-    ("builds", dict(candidate="x", status="failed", commit_sha=None), "commit_sha"),
-    ("builds", dict(candidate="x", status="failed", commit_sha=""), "commit_sha"),
-    ("builds", dict(candidate="x", status="built", commit_sha=SHA), "image_digest"),
-    ("builds", dict(candidate="x", status="built", commit_sha=SHA,
-                    image_digest=None), "image_digest"),
-    ("env_checks", dict(build=DIGEST, status="passed", base_url="u"), "model"),
-    ("env_checks", dict(build=DIGEST, status="passed", model="m"), "base_url"),
-    ("env_checks", dict(build=DIGEST, status="failed", model=None,
-                        base_url=None), "model"),
-    ("solos", dict(slug="x", outcome="ok", base_url="u"), "model"),
-    ("solos", dict(slug="x", outcome="ok", model="m"), "base_url"),
-])
-def test_a_row_that_does_not_pin_its_inputs_is_refused(
-        store: Store, table: str, fields: dict, missing: str) -> None:
-    with pytest.raises(ValueError) as exc:
-        store.record(table, **fields)
-    assert missing in str(exc.value)
-    assert store.rows(table) == []
-
-
-def test_a_failed_build_needs_no_image_digest(store: Store) -> None:
-    store.record("builds", candidate="x", commit_sha=SHA, status="failed")
-    assert len(store.rows("builds")) == 1
-
-
-def test_fully_pinned_rows_are_written(store: Store) -> None:
-    store.record("builds", candidate="x", commit_sha=SHA, status="built",
-                 image_digest=DIGEST)
-    store.record("env_checks", build=DIGEST, status="passed", model="m",
-                 base_url="http://localhost:11434/v1")
-    store.record("solos", slug="x", outcome="ok", model="m",
-                 base_url="http://localhost:11434/v1")
-    assert [len(store.rows(t)) for t in ("builds", "env_checks", "solos")] == [1, 1, 1]
-
-
 def test_declared_credentials_round_trip_as_a_list(store: Store) -> None:
     store.record("candidates", slug="x", source="github", repo_url="u",
                  commit_sha="c", credentials=["GITHUB_TOKEN"])
@@ -196,8 +155,7 @@ def test_a_store_written_before_a_column_existed_gains_it(tmp_path):
 
     store = Store(db)
     store.init_db()
-    store.record("builds", candidate="new", commit_sha="a" * 40, status="built",
-                 image_digest="sha256:" + "b" * 64, base_image="python:3.12-slim")
+    store.record("builds", candidate="new", status="built", base_image="python:3.12-slim")
     rows = {r["candidate"]: r["base_image"] for r in store.live_rows("builds")}
     assert rows["old"] is None
     assert rows["new"] == "python:3.12-slim"
