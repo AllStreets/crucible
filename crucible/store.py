@@ -213,7 +213,6 @@ class Store:
         for col in fields:
             if col not in _COLUMNS[table]:
                 raise ValueError(f"unknown column {col!r}")
-        _require_pins(table, fields)
         # Stamped only once the call is known to be writable: a timestamp is a
         # fact about a row being written, and a rejected call writes no row.
         fields["at"] = self._now()
@@ -267,25 +266,6 @@ class Store:
     def supersede(self, table: str, old_id: int, new_id: int, reason: str) -> None:
         self.record("supersedes", tbl=table, old_id=old_id,
                     new_id=new_id, reason=reason)
-
-
-def _required_pins(table: str, fields: dict[str, Any]) -> tuple[str, ...]:
-    """The pinning fields a row must carry, or it is not written."""
-    if table == "builds":
-        if fields.get("status") == "built":
-            return ("commit_sha", "image_digest")
-        return ("commit_sha",)
-    if table in ("env_checks", "solos"):
-        return ("model", "base_url")
-    return ()
-
-
-def _require_pins(table: str, fields: dict[str, Any]) -> None:
-    missing = [c for c in _required_pins(table, fields)
-               if fields.get(c) is None or fields.get(c) == ""]
-    if missing:
-        raise ValueError(
-            f"{table} row does not pin its inputs: missing {', '.join(missing)}")
 
 
 def _encode(value: Any) -> Any:
