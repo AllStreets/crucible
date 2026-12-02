@@ -1,7 +1,33 @@
 """The scheduler's promises, checked against what launchd will actually do."""
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
+
+import pytest
+
+
+def _launchctl_unavailable() -> str | None:
+    """Return a reason if launchctl cannot be run here, else None."""
+    try:
+        subprocess.run(["launchctl", "version"], capture_output=True, timeout=30)
+    except FileNotFoundError:
+        return "launchctl is not available on this machine"
+    except PermissionError:
+        return "launchctl is refused here (PermissionError), as in a sandbox"
+    except OSError as e:
+        return f"launchctl cannot be run here: {e}"
+    except subprocess.TimeoutExpired:
+        return "launchctl did not respond"
+    return None
+
+
+_LAUNCHCTL_REASON = _launchctl_unavailable()
+pytestmark = pytest.mark.skipif(
+    _LAUNCHCTL_REASON is not None,
+    reason=_LAUNCHCTL_REASON or "launchctl available",
+)
+
 
 def test_the_generated_job_runs_a_command_the_cli_accepts(tmp_path, monkeypatch):
     # The installed job passed --db, --model and --cadence-hours, which the
