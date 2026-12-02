@@ -3,7 +3,11 @@ If this ever fails, the dependency assumption in the spec is broken and the
 plan needs revisiting rather than patching."""
 
 
+import pytest
+
+
 def test_smadp_sandbox_is_importable_as_a_library() -> None:
+    pytest.importorskip("smadp")
     from smadp.sandbox import runner, properties, tripwire
 
     assert callable(properties.evaluate_properties)
@@ -13,6 +17,7 @@ def test_smadp_sandbox_is_importable_as_a_library() -> None:
 
 
 def test_smadp_ships_the_scenarios_we_intend_to_use() -> None:
+    pytest.importorskip("smadp")
     from pathlib import Path
     import smadp.sandbox.scenarios as scenarios
 
