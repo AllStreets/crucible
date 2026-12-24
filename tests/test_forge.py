@@ -154,6 +154,23 @@ async def test_the_check_without_a_shim_passes_no_env_flags(store) -> None:
     assert "-e" not in captured
 
 
+async def test_the_check_runs_the_container_with_network_egress_denied(store) -> None:
+    captured: list[str] = []
+
+    async def recording(*argv: str, **kw) -> tuple[int, str]:
+        captured.extend(argv)
+        return (0, "ready")
+
+    image = "sha256:" + "b" * 64
+    await verify_environment(image, store=store, run=recording)
+
+    # Only what precedes the image is read by docker; anything after it is
+    # handed to the container as its command.
+    docker_options = captured[:captured.index(image)]
+    assert "--network" in docker_options
+    assert docker_options[docker_options.index("--network") + 1] == "none"
+
+
 async def test_a_build_row_pins_the_commit_it_built(store) -> None:
     """A row pinning only the slug resolves to no single commit once a
     repository has been harvested twice at two different HEADs."""
