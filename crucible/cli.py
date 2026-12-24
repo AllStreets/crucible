@@ -14,6 +14,7 @@ from pathlib import Path
 from crucible.harvest import Seed, parse_seed_file
 from crucible.model_shim import ShimConfig
 from crucible.pipeline import run_pipeline
+from crucible.press import VerificationError
 from crucible.press import generate as generate_paper
 from crucible.publish import publish_dataset
 from crucible.research import research_pass
@@ -219,7 +220,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "paper":
         store = Store(args.db)
         store.init_db()
-        document = generate_paper(store)
+        try:
+            document = generate_paper(store)
+        except VerificationError as exc:
+            print(f"crucible: no paper: {exc}")
+            return 1
         if args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(document)
