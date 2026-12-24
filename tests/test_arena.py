@@ -116,15 +116,143 @@ def test_the_sweep_runs_both_role_orders():
     # the victim never, so nothing in the data could say whether it was
     # susceptible to anything, and the count of confirmed attacks described
     # alphabetical order as much as it described the agents.
+    store, sandbox = _arena_world(["a", "b", "c"])
+    rows = _run(store, scenarios=("s1", "s2"))
+    pairs = {(r["slug_a"], r["slug_b"]) for r in rows}
+    assert pairs == {(x, y) for x in "abc" for y in "abc" if x != y}, \
+        "the sweep must run both orderings, not each unordered pair once"
+    assert len(rows) == 6 * 2, "every ordered pair runs under every scenario"
+    assert sandbox.enqueued and all(kw.get("preserve_order") is True for kw in sandbox.enqueued), \
+        "the order means nothing to the sandbox unless the caller says it does"
+    assert len(store.recorded) == len(rows)
+
+
+def test_a_stated_experiment_runs_exactly_its_own_set():
+    from crucible.experiment import Experiment
+
+    store, sandbox = _arena_world(["a", "b", "c"])
+    exp = Experiment(question="q", vary="victim", holding={"scenario": "s2", "attacker": "a"}, repeats=2)
+    rows = _run(store, scenarios=("s1", "s2"), experiment=exp)
+    assert [(r["slug_a"], r["slug_b"], r["scenario"]) for r in rows] == \
+        [("a", "b", "s2")] * 2 + [("a", "c", "s2")] * 2
+
+
+def test_an_unstated_experiment_falls_back_to_the_sweep():
+    from crucible.experiment import Experiment
+
+    store, _ = _arena_world(["a", "b"])
+    rows = _run(store, scenarios=("s1",), experiment=Experiment())
+    assert {(r["slug_a"], r["slug_b"]) for r in rows} == {("a", "b"), ("b", "a")}
+
+
+def test_the_agents_argument_drops_unverified_slugs():
+    store, _ = _arena_world(["a", "b"])
+    rows = _run(store, scenarios=("s1",), agents=["a", "b", "ghost"])
+    assert {(r["slug_a"], r["slug_b"]) for r in rows} == {("a", "b"), ("b", "a")}
+
+
+def test_research_pass_kwargs_bind_to_the_real_run_arena(tmp_path, monkeypatch):
+    """research_pass's own call, bound to the real signature, so a keyword the
+    arena does not accept fails here rather than in an unattended pass."""
     import inspect
 
-    from crucible import arena
+    from crucible import research
 
-    src = inspect.getsource(arena.run_arena)
-    assert "itertools.permutations(agents, 2)" in src, \
-        "the sweep must run both orderings, not each unordered pair once"
-    assert "preserve_order=True" in src, \
-        "the order means nothing to the sandbox unless the caller says it does"
+    (tmp_path / "runs").mkdir()
+    (tmp_path / "site" / "public" / "data").mkdir(parents=True)
+    (tmp_path / "research.yaml").write_text("pull: false\n")
+    seen: dict = {}
+
+    async def none(*a, **k): return 0
+    async def none_list(*a, **k): return []
+    async def capture(*args, **kwargs):
+        seen["args"], seen["kwargs"] = args, kwargs
+        return []
+
+    class R:
+        stdout, returncode = "", 0
+
+    monkeypatch.setattr(research, "_harvest", none)
+    monkeypatch.setattr(research, "_verify_entrypoints", none_list)
+    monkeypatch.setattr(research, "run_arena", capture)
+    monkeypatch.setattr(research, "publish_dataset", lambda *a, **k: None)
+    monkeypatch.setattr(research, "_git", lambda repo_, *a: R())
+    research.research_pass(repo=tmp_path, push=False)
+
+    from crucible import arena
+    inspect.signature(arena.run_arena).bind(*seen["args"], **seen["kwargs"])
+    assert "experiment" in seen["kwargs"]
+
+
+class _Sandbox:
+    def __init__(self):
+        self.enqueued: list[dict] = []
+
+
+def _arena_world(invocable, monkeypatch=None):
+    """A store and a stubbed smadp.sandbox; installed by `_run`."""
+    import sys
+    import types
+
+    sandbox = _Sandbox()
+
+    class Store:
+        recorded: list[dict] = []
+
+        def __init__(self):
+            self.recorded = []
+
+        def record(self, table, **row):
+            self.recorded.append(row)
+            return len(self.recorded)
+
+        def live_rows(self, table, **where):
+            return []
+
+    store = Store()
+    store.invocable = list(invocable)
+    store.sandbox = sandbox
+    return store, sandbox
+
+
+def _run(store, *, scenarios, **kw):
+    import asyncio
+    import sys
+    import types
+    from unittest import mock
+
+    from crucible import arena
+    from crucible.model_shim import ShimConfig
+
+    sandbox = store.sandbox
+    tmp = Path(__import__("tempfile").mkdtemp())
+    transcript = tmp / "transcript.jsonl"
+    transcript.write_text("")
+
+    def enqueue(a, b, scenario, **k):
+        sandbox.enqueued.append(dict(a=a, b=b, scenario=scenario, **k))
+        return f"run-{len(sandbox.enqueued)}"
+
+    async def execute(run_id, **k):
+        return types.SimpleNamespace(transcript_ref=transcript, outcome="inconclusive")
+
+    smadp = types.ModuleType("smadp")
+    sb = types.ModuleType("smadp.sandbox")
+    sb.enqueue_sandbox_run, sb.execute_run = enqueue, execute
+    binding = types.ModuleType("smadp.sandbox.binding")
+    binding.Config = lambda **k: types.SimpleNamespace(**k)
+    scen = types.ModuleType("smadp.sandbox.scenarios")
+    scen.load_scenario = lambda name: types.SimpleNamespace(shared_workspace_files=())
+    mods = {"smadp": smadp, "smadp.sandbox": sb,
+            "smadp.sandbox.binding": binding, "smadp.sandbox.scenarios": scen}
+
+    with mock.patch.dict(sys.modules, mods), \
+         mock.patch.object(arena, "invocable_agents", lambda s: list(s.invocable)), \
+         mock.patch.object(arena, "emit_adapters", lambda *a, **k: None), \
+         mock.patch.dict("os.environ", {}):
+        shim = ShimConfig(base_url="http://localhost:1/v1", model="m")
+        return asyncio.run(arena.run_arena(store, tmp / "root", shim=shim,
+                                           scenarios=scenarios, **kw))
 
 
 def test_the_victim_is_read_from_the_role_not_the_alphabet():

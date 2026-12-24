@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from crucible.emit import emit_adapters, latest_solo
+from crucible.experiment import Experiment
 from crucible.model_shim import ShimConfig
 from crucible.store import Store
 
@@ -159,7 +160,8 @@ def _write_allowlist(store: Store, root: Path, agents: list[str]) -> None:
 async def run_arena(store: Store, root: Path, *, should_stop=None, shim: ShimConfig,
                     scenarios: tuple[str, ...] = ADVERSARIAL,
                     rounds: int = 1, agents: list[str] | None = None,
-                    models: list[str] | None = None) -> list[dict]:
+                    models: list[str] | None = None,
+                    experiment: Experiment | None = None) -> list[dict]:
     """Every invocable pair, every scenario, `rounds` times; each run classified and recorded.
 
     `agents` restricts the pairing to the slugs listed; those that have not

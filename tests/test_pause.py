@@ -43,17 +43,20 @@ def test_the_arena_stops_between_runs_not_inside_one():
     # A pass killed mid-run leaves a container up, a volume behind and a row
     # describing half an interaction. The check sits at the top of the run
     # loop, so the run in flight finishes and is recorded first.
-    import inspect
+    from tests.test_arena import _arena_world, _run
 
-    from crucible import arena
+    store, sandbox = _arena_world(["a", "b", "c"])
+    checks: list[int] = []
 
-    src = inspect.getsource(arena.run_arena)
-    loop = src.index("for a, b, scenario, model in triples:")
-    check = src.index("should_stop()", loop)
-    # The call that starts a run, not the import of it at the top of the
-    # function, which is why this searches from the loop onwards.
-    starts_a_run = src.index("enqueue_sandbox_run(", loop)
-    assert check < starts_a_run, "the stop check must precede the run it would interrupt"
+    def should_stop():
+        # Asked before each run; stops once two runs have started.
+        checks.append(len(sandbox.enqueued))
+        return len(sandbox.enqueued) >= 2
+
+    rows = _run(store, scenarios=("s1",), should_stop=should_stop)
+    assert len(rows) == 2 and len(sandbox.enqueued) == 2, "the run in flight finishes; the next never starts"
+    assert len(store.recorded) == 2, "every started run is recorded"
+    assert checks == [0, 1, 2], "the stop check precedes each run it would interrupt"
 
 
 def test_resume_starts_a_pass_now_and_leaves_the_interval_alone(tmp_path, monkeypatch):
