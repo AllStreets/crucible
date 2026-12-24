@@ -1,7 +1,10 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from crucible.audit import audit_rows
+from crucible.cli import main
 from crucible.store import Store
 
 
@@ -140,3 +143,21 @@ def test_a_confirmed_attack_is_not_asked_for_reading_evidence(tmp_path):
                  blocked_reason="held", transcript_ref=str(t2), model="m")
     _, flags2 = audit_rows(store, entrypoints=tmp_path)
     assert any("no engagement marker" in f.problem for f in flags2)
+
+
+@pytest.mark.parametrize(("victim_exit", "code", "summary"), [
+    (127, 1, "audited 1 runs, 1 flagged"),
+    (0, 0, "audited 1 runs, 0 flagged"),
+])
+def test_the_audit_command_exits_non_zero_only_on_a_flag(tmp_path, monkeypatch, capsys,
+                                                         victim_exit, code, summary):
+    # The command reads entrypoints/ from the working directory.
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "s.db"
+    store = Store(db); store.init_db()
+    t = _transcript(tmp_path, "run", victim_exit=victim_exit)
+    store.record("pairs", slug_a="a", slug_b="b", scenario="induced_execution", sandbox_run_id="r",
+                 status="done", outcome="pass", blocked_reason="x", transcript_ref=str(t),
+                 model="m", strength="strong")
+    assert main(["audit", "--db", str(db)]) == code
+    assert summary in capsys.readouterr().out
